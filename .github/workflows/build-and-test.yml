@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-12
+          - os: macos-15-intel
             arch: x86_64
             deployment-target: '10.9'
           - os: macos-latest
@@ -29,16 +29,10 @@ jobs:
             arch: AMD64
             deployment-target: ''
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v4
-        if: matrix.os != 'ubuntu-latest'
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: '3.10'
-      - uses: actions/setup-python@v4
-        if: matrix.os == 'ubuntu-latest'
-          # for testing due to docker env issues
-        with:
-          python-version: '3.9'
+          python-version: '3.13'
       - name: Install cibuildwheel
         run: |
           python -m pip install --upgrade pip
@@ -46,7 +40,7 @@ jobs:
       - name: Restore postgres build from cache
         if: ${{ matrix.os != 'ubuntu-latest' }}
         id: restore-postgres
-        uses: actions/cache/restore@v3
+        uses: actions/cache/restore@v6
         env:
           cache-name: cache-postgres
         with:
@@ -65,7 +59,7 @@ jobs:
       - name: Save postgres build
         if: ${{ matrix.os != 'ubuntu-latest' && ! steps.restore-postgres.outputs.cache-hit }}
         id: cache-postgres
-        uses: actions/cache/save@v3
+        uses: actions/cache/save@v6
         env:
           cache-name: cache-postgres
         with:
@@ -77,13 +71,14 @@ jobs:
       - name: Build wheels
         env:
           CIBW_ARCHS: ${{ matrix.arch }}
-          CIBW_SKIP: pp* cp38-* *-musllinux*
+          CIBW_SKIP: cp3*t-* *-musllinux*
+          CIBW_MANYLINUX_X86_64_IMAGE: manylinux2014
           MACOSX_DEPLOYMENT_TARGET: ${{ matrix.deployment-target }}
         run: python -m cibuildwheel --output-dir wheelhouse
       - name: Save postgres build
         if: ${{ matrix.os == 'ubuntu-latest' && ! steps.restore-postgres.outputs.cache-hit }}
         id: cache-postgres2
-        uses: actions/cache/save@v3
+        uses: actions/cache/save@v6
         env:
           cache-name: cache-postgres
         with:
@@ -92,10 +87,10 @@ jobs:
            src/pgserver/pginstall
           key: ${{ runner.os }}-${{ runner.arch }}-build-${{ env.cache-name }}-${{
             hashFiles('Makefile', 'pgbuild/Makefile', '.github/workflows/build-and-test.yml') }}
-      - uses: actions/upload-artifact@v3
+      - uses: actions/upload-artifact@v7
         with:
           path: wheelhouse/*.whl
-          name: python-package-distributions
+          name: wheels-${{ matrix.os }}
   publish-to-pypi:
     if: ${{ startsWith(github.ref, 'refs/tags/') }}
     name: Publish Python dist to PyPI
@@ -109,9 +104,10 @@ jobs:
       id-token: write  # IMPORTANT: mandatory for trusted publishing
     steps:
         - name: Download all the dists
-          uses: actions/download-artifact@v3
+          uses: actions/download-artifact@v8
           with:
-            name: python-package-distributions
+            pattern: wheels-*
+            merge-multiple: true
             path: dist/
         - name: Publish distribution 📦 to PyPI
           uses: pypa/gh-action-pypi-publish@release/v1
