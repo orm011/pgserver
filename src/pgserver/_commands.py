@@ -23,7 +23,7 @@ def create_command_function(pg_exe_name : str) -> Callable:
             Returns:
                 The stdout of the command as a string.
         """
-        if pg_exe_name.strip('.exe') in ['initdb', 'pg_ctl', 'pg_dump']:
+        if pg_exe_name.removesuffix('.exe') in ['initdb', 'pg_ctl', 'pg_dump']:
            assert pgdata is not None, "pgdata must be provided for initdb, pg_ctl, and pg_dump"
 
         if pgdata is not None:
@@ -64,7 +64,7 @@ def _init():
         exe_name = path.name
         prog = create_command_function(exe_name)
         # Strip .exe suffix for Windows compatibility
-        function_name = exe_name.strip('.exe')
+        function_name = exe_name.removesuffix('.exe')
         setattr(sys.modules[__name__], function_name, prog)
         __all__.append(function_name)
 
