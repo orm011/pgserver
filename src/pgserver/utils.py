@@ -181,6 +181,31 @@ if platform.system() != 'Windows':
 
         _helper(path)
 
+if platform.system() == 'Windows':
+    def is_elevated() -> bool:
+        """ Whether this process runs with administrator rights. """
+        import ctypes
+        return ctypes.windll.shell32.IsUserAnAdmin() != 0
+
+    def ensure_user_access(path : Path, rights : str, recursive : bool = False) -> None:
+        """ Grant the current user `rights` (as in icacls, eg 'F' or 'RX') on a folder and what is created in it.
+
+            Postgres refuses to run as administrator, so initdb and pg_ctl drop the Administrators group before
+            starting it. Files made by an elevated process can belong to that group, with access only for their owner
+            (Python does this for folders created with mode 0o700, eg by tempfile.mkdtemp).
+            Postgres then can't open them, unless the user has access too.
+        """
+        whoami = subprocess.run(['whoami', '/user', '/fo', 'csv', '/nh'], check=True, capture_output=True, text=True)
+        sid = whoami.stdout.strip().split(',')[-1].strip('"')
+        command = ['icacls', str(path), '/grant', f'*{sid}:(OI)(CI){rights}', '/q']
+        if recursive:
+            command.append('/t')
+        try:
+            subprocess.run(command, check=True, capture_output=True, text=True)
+        except subprocess.CalledProcessError as err:
+            # postgres may have access already, so let it try
+            _logger.warning(f"Failed to grant access to {path}: {err.stderr}")
+
 class DiskList:
     """ A list of integers stored in a file on disk.
     """

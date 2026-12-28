@@ -310,7 +310,7 @@ def _reuse_deleted_datadir(prefix: str):
             child = mp.Process(target=_start_server_in_separate_process, args=(pgdata, None, queue_from_child, None))
             child.start()
             # wait for child to start server
-            curr_pid = queue_from_child.get()
+            curr_pid = queue_from_child.get(timeout=120)
             child.join()
             server_proc = psutil.Process(curr_pid)
             assert server_proc.is_running()
@@ -377,7 +377,7 @@ def test_multiprocess_shared():
             child = mp.Process(target=_start_server_in_separate_process, args=(tmpdir,queue_to_child,queue_from_child, 'stop'))
             child.start()
             # wait for child to start server
-            server_pid_child = queue_from_child.get()
+            server_pid_child = queue_from_child.get(timeout=120)
 
             with pgserver.get_server(tmpdir) as pg:
                 server_pid_parent = _check_server(pg)
