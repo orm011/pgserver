@@ -43,6 +43,14 @@ PGVECTOR_TAG := v0.6.2
 PGVECTOR_URL := https://github.com/pgvector/pgvector/archive/refs/tags/$(PGVECTOR_TAG).tar.gz
 PGVECTOR_DIR := pgvector-$(PGVECTOR_TAG)
 
+# pgvector defaults to -march=native, which ties the wheel to the build machine's
+# CPU: built with AVX-512, it crashes on machines without it.
+ifeq ($(shell uname -m),x86_64)
+PGVECTOR_OPTFLAGS := -mavx2 -mfma -mf16c
+else
+PGVECTOR_OPTFLAGS :=
+endif
+
 $(PGVECTOR_DIR).tar.gz:
 	curl -L -o $(PGVECTOR_DIR).tar.gz $(PGVECTOR_URL)
 
@@ -55,8 +63,8 @@ $(PGVECTOR_DIR)/Makefile: $(PGVECTOR_DIR).tar.gz
 $(INSTALL_PREFIX)/lib/vector.so: $(PGVECTOR_DIR)/Makefile $(INSTALL_PREFIX)/bin/postgres
 	unset MAKELEVEL && unset MAKEFLAGS && unset MFLAGS \
 		&& export PG_CONFIG=$(INSTALL_PREFIX)/bin/pg_config \
-		&& $(MAKE) -C $(PGVECTOR_DIR) -j \
-		&& $(MAKE) -C $(PGVECTOR_DIR) install
+		&& $(MAKE) -C $(PGVECTOR_DIR) OPTFLAGS="$(PGVECTOR_OPTFLAGS)" -j \
+		&& $(MAKE) -C $(PGVECTOR_DIR) OPTFLAGS="$(PGVECTOR_OPTFLAGS)" install
 
 .PHONY: pgvector
 pgvector: postgres $(INSTALL_PREFIX)/lib/vector.so
