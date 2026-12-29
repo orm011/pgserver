@@ -102,6 +102,14 @@ def test_get_port():
     finally:
         sock.close()
 
+def test_command_names():
+    """ Commands keep their full name: strip('.exe') used to turn pg_restore into pg_restor
+    """
+    for name in ['initdb', 'pg_ctl', 'pg_dump', 'psql', 'pg_restore', 'pg_upgrade', 'ecpg']:
+        command = getattr(pgserver, name)
+        if name not in ['initdb', 'pg_ctl', 'pg_dump']: # these need pgdata
+            assert name in command(['--version'])
+
 def test_get_server():
     with tempfile.TemporaryDirectory() as tmpdir:
         pid = None
