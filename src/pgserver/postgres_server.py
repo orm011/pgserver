@@ -14,6 +14,8 @@ from .utils import find_suitable_port, find_suitable_socket_dir, DiskList, Postm
 
 if platform.system() != 'Windows':
     from .utils import ensure_user_exists, ensure_prefix_permissions, ensure_folder_permissions
+else:
+    from .utils import ensure_user_access, is_elevated
 
 _logger = logging.getLogger('pgserver')
 
@@ -30,6 +32,7 @@ class PostgresServer:
     runtime_path : Path = platformdirs.user_runtime_path('python_PostgresServer')
     lock_path = platformdirs.user_runtime_path('python_PostgresServer') / '.lockfile'
     _lock  = fasteners.InterProcessLock(lock_path)
+    _install_access_ensured = False # only used on Windows
 
     def __init__(self, pgdata : Path, *, cleanup_mode : Optional[str] = 'stop'):
         """ Initializes the postgresql server instance.
@@ -42,6 +45,8 @@ class PostgresServer:
 
         # postgres user name, NB not the same as system user name
         self.system_user = None
+        # directory to run postgres commands in. None means the current one
+        self.command_cwd : Optional[Path] = None
 
         # note os.geteuid() is not available on windows, so must go after
         if platform.system() != 'Windows' and os.geteuid() == 0:
@@ -100,6 +105,14 @@ class PostgresServer:
             os.chown(self.pgdata, pwd.getpwnam(self.system_user).pw_uid,
                         pwd.getpwnam(self.system_user).pw_gid)
 
+        if platform.system() == 'Windows' and is_elevated():
+            if not PostgresServer._install_access_ensured:
+                ensure_user_access(POSTGRES_BIN_PATH.parent, 'RX', recursive=True)
+                PostgresServer._install_access_ensured = True
+            ensure_user_access(self.pgdata, 'F')
+            # the current directory may be closed to postgres for the same reason
+            self.command_cwd = POSTGRES_BIN_PATH
+
         if not (self.pgdata / 'PG_VERSION').exists(): # making a new PGDATA
             # First ensure there are no left-over servers on a previous version of the same pgdata path,
             # which does happen on Mac/Linux if the previous pgdata was deleted without stopping the server process
@@ -126,7 +139,7 @@ class PostgresServer:
                         assert not proc.is_running()
 
             initdb(['--auth=trust', '--auth-local=trust', '--encoding=utf8', '-U', self.postgres_user], pgdata=self.pgdata,
-                    user=self.system_user)
+                    user=self.system_user, cwd=self.command_cwd)
         else:
             _logger.info('PG_VERSION file found, skipping initdb')
 
@@ -173,7 +186,7 @@ class PostgresServer:
 
             try:
                 _logger.info(f"running pg_ctl... {pg_ctl_args=}")
-                pg_ctl(pg_ctl_args,pgdata=self.pgdata, user=self.system_user, timeout=10)
+                pg_ctl(pg_ctl_args,pgdata=self.pgdata, user=self.system_user, timeout=10, cwd=self.command_cwd)
             except subprocess.CalledProcessError as err:
                 _logger.error(f"Failed to start server.\nShowing contents of postgres server log ({self.log.absolute()}) below:\n{self.log.read_text()}")
                 raise err
@@ -217,7 +230,7 @@ class PostgresServer:
             if self._postmaster_info is not None:
                 if self._postmaster_info.process.is_running():
                     try:
-                        pg_ctl(['-w', 'stop'], pgdata=self.pgdata, user=self.system_user)
+                        pg_ctl(['-w', 'stop'], pgdata=self.pgdata, user=self.system_user, cwd=self.command_cwd)
                         stopped = True
                     except subprocess.CalledProcessError:
                         stopped = False
